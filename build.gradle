@@ -1,0 +1,180 @@
+plugins {
+    id 'java'
+}
+
+group = 'com.sunnyslopes'
+version = '1.0'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+repositories {
+    mavenCentral()
+}
+
+tasks.named('test') {
+    failOnNoDiscoveredTests = false
+}
+
+def engineRoot = file('dungeon-finder')
+
+sourceSets {
+    main {
+        java {
+            srcDir 'src/main/java'
+            srcDir new File(engineRoot, 'java')
+        }
+    }
+}
+
+def msys2Path() {
+    def candidates = [
+            'C:\\msys64\\ucrt64\\bin',
+            'C:\\msys64\\mingw64\\bin'
+    ]
+    return candidates.find { new File(it, 'gcc.exe').exists() } ?: ''
+}
+
+def resolveJavaHome() {
+    def javaHome = System.getenv('JAVA_HOME')
+    if (javaHome) {
+        return new File(javaHome).absolutePath.replace('\\', '/')
+    }
+    def candidates = [
+            'C:/Program Files/Java/jdk-17',
+            'C:/Program Files/Eclipse Adoptium/jdk-17',
+            'C:/Program Files/Microsoft/jdk-17'
+    ]
+    for (def path : candidates) {
+        if (new File(path, 'bin/javac.exe').exists()) {
+            return path
+        }
+    }
+    throw new GradleException('JAVA_HOME not set and no JDK 17 found.')
+}
+
+def nativeBuildPath() {
+    def msys = msys2Path()
+    def path = System.getenv('PATH') ?: ''
+    // Prepend MinGW, but keep Git/usr tools so submodule scripts still work.
+    def gitUsr = 'C:\\Program Files\\Git\\usr\\bin'
+    def gitMingw = 'C:\\Program Files\\Git\\mingw64\\bin'
+    def extras = [msys, gitUsr, gitMingw].findAll { it && new File(it).exists() }
+    return extras ? (extras.join(File.pathSeparator) + File.pathSeparator + path) : path
+}
+
+tasks.register('checkNativeToolchain') {
+    group = 'verification'
+    doLast {
+        if (!engineRoot.exists()) {
+            throw new GradleException('Missing dungeon-finder — run: git submodule update --init --recursive')
+        }
+        def msys = msys2Path()
+        if (!msys) {
+            throw new GradleException('MSYS2 MinGW not found (need C:\\msys64\\ucrt64\\bin\\gcc.exe).')
+        }
+        ['gcc', 'g++', 'ninja', 'cmake'].each { exe ->
+            if (!new File(msys, "${exe}.exe").exists()) {
+                throw new GradleException("Missing ${msys}\\${exe}.exe")
+            }
+        }
+        resolveJavaHome()
+    }
+}
+
+tasks.register('buildNative', Exec) {
+    dependsOn checkNativeToolchain
+    group = 'build'
+    description = 'Builds dungeonjni via dungeon-finder build.ps1 -Jni'
+    workingDir engineRoot
+    environment 'PATH', nativeBuildPath()
+    environment 'JAVA_HOME', resolveJavaHome().replace('/', File.separator)
+    if (System.getProperty('os.name').toLowerCase().contains('windows')) {
+        commandLine 'powershell', '-ExecutionPolicy', 'Bypass', '-File', 'build.ps1', '-Jni'
+    } else {
+        commandLine './build.ps1', '-Jni'
+    }
+    doLast {
+        def dll = new File(engineRoot, 'build/dungeonjni.dll')
+        def so = new File(engineRoot, 'build/dungeonjni.so')
+        if (!dll.exists() && !so.exists()) {
+            // MinGW may emit libdungeonjni.dll historically; prefer dungeonjni.dll
+            def alt = new File(engineRoot, 'build/libdungeonjni.dll')
+            if (alt.exists()) {
+                copy { from alt; into new File(engineRoot, 'build'); rename { 'dungeonjni.dll' } }
+            } else {
+                throw new GradleException('dungeonjni library not found under dungeon-finder/build')
+            }
+        }
+        mkdir('build/native')
+        copy {
+            from(new File(engineRoot, 'build'))
+            include('dungeonjni.dll', 'dungeonjni.so', 'dungeonjni.dylib', 'libdungeonjni.dll')
+            into('build/native')
+            rename { String n -> n.replace('libdungeonjni.dll', 'dungeonjni.dll') }
+        }
+    }
+}
+
+def generatedNativeResourcesDir = layout.buildDirectory.dir('generated/native-resources')
+tasks.register('prepareNativeResources') {
+    dependsOn tasks.named('buildNative')
+    group = 'build'
+    inputs.dir(layout.projectDirectory.dir('build/native')).optional()
+    outputs.dir(generatedNativeResourcesDir)
+    doLast {
+        def outDir = generatedNativeResourcesDir.get().asFile
+        delete(outDir)
+        outDir.mkdirs()
+        def buildNativeDir = file('build/native')
+        if (buildNativeDir.exists()) {
+            copy {
+                from(buildNativeDir)
+                include('*.dll')
+                into(new File(outDir, 'native/windows'))
+            }
+            copy {
+                from(buildNativeDir)
+                include('*.so')
+                into(new File(outDir, 'native/linux'))
+            }
+            copy {
+                from(buildNativeDir)
+                include('*.dylib')
+                into(new File(outDir, 'native/macos'))
+            }
+        }
+    }
+}
+
+tasks.named('processResources') {
+    dependsOn tasks.named('prepareNativeResources')
+    from(generatedNativeResourcesDir)
+}
+
+tasks.named('compileJava') {
+    dependsOn tasks.named('buildNative')
+}
+
+tasks.register('DungeonFinderJar', Jar) {
+    group = 'build'
+    description = 'Fat JAR for Dungeon Finder GUI'
+    archiveBaseName.set('DungeonFinder')
+    archiveClassifier.set('')
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    dependsOn classes, prepareNativeResources
+    from sourceSets.main.output
+    from {
+        configurations.runtimeClasspath.collect { it.isDirectory() ? it : zipTree(it) }
+    }
+    manifest {
+        attributes 'Main-Class': 'com.sunnyslopes.dungeonfinder.app.Launcher'
+    }
+    exclude 'module-info.class'
+}
