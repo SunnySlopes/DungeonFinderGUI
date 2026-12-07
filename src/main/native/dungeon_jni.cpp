@@ -1,6 +1,6 @@
 /**
  * GUI overlay of dungeon-finder/src/jni/dungeon_jni.cpp.
- * Wires Options.cancel (already on aio) without modifying the submodule tree permanently;
+ * Wires Options.cancel without modifying the submodule tree permanently;
  * build.gradle temporarily overlays this file for buildNative.
  */
 #include <minecraft_finders/dungeon.hpp>

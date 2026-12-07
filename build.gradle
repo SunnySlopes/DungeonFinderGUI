@@ -37,7 +37,7 @@ sourceSets {
     }
 }
 
-// Parent overlay DungeonBridge.java wins (cancel + 26.4→26.3 mapping).
+// Parent overlay DungeonBridge.java wins (cooperative cancel API).
 sourceSets.main.java.filter.exclude { FileTreeElement el ->
     el.file.canonicalFile == engineBridgeJava.canonicalFile
 }

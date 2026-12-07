@@ -3,8 +3,8 @@
 Swing 桌面前端，调用根目录子模块 [`dungeon-finder`](../dungeon-finder) 引擎（JNI）。布局与交互对齐 MultiMonument Finder：左侧参数、右侧结果表、中英切换、开始/停止。
 
 **不改子模块的适配**（父工程覆盖）：
-- `src/main/java/.../DungeonBridge.java`：协作取消 API；UI 版本 `26.4` 映射为引擎 `26.3`
-- `src/main/native/dungeon_jni.cpp`：把 aio 已有的 `Options.cancel` 接到 JNI（`buildNative` 仅构建期临时覆盖，结束后还原子模块文件）
+- `src/main/java/.../DungeonBridge.java`：协作取消 API；版本字符串原样传给引擎
+- `src/main/native/dungeon_jni.cpp`：把引擎已有的 `Options.cancel` 接到 JNI（`buildNative` 仅构建期临时覆盖，结束后还原子模块文件）
 
 ## 环境要求
 

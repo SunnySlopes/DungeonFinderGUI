@@ -2,14 +2,15 @@ package com.sunnyslopes.dungeonfinder;
 
 /**
  * GUI overlay of the submodule JNI bridge.
- * Adds cooperative cancel and maps UI-only versions (e.g. 26.4 → 26.3) without changing the engine.
+ * Adds cooperative cancel without changing the engine tree permanently.
+ * Version strings (including 26.4) are passed through to the engine as-is.
  */
 public final class DungeonBridge {
     private DungeonBridge() {}
 
     /**
      * Cooperative cancel for in-flight {@link #nativeSearch}/{@link #nativeSearchMulti}.
-     * Uses {@code dungeon::Options::cancel} already present on the aio engine branch.
+     * Uses {@code dungeon::Options::cancel} already present in the engine.
      */
     public static native void nativeSetCancel(boolean cancelled);
 
@@ -24,20 +25,6 @@ public final class DungeonBridge {
     /** Clear cancel before starting a new search. */
     public static void clearCancel() {
         nativeSetCancel(false);
-    }
-
-    /**
-     * Map UI version labels to an engine-supported profile.
-     * 26.4 shares the 26.3 generation profile; aio engine lists through 26.3.
-     */
-    public static String engineVersion(String version) {
-        if (version == null) {
-            return null;
-        }
-        if ("26.4".equals(version)) {
-            return "26.3";
-        }
-        return version;
     }
 
     /**
@@ -121,7 +108,7 @@ public final class DungeonBridge {
             int tileBlocks) {
         return nativeSearch(
                 seed,
-                engineVersion(version),
+                version,
                 minX,
                 maxX,
                 minZ,
@@ -176,7 +163,7 @@ public final class DungeonBridge {
             int tileBlocks) {
         return nativeSearchMulti(
                 seed,
-                engineVersion(version),
+                version,
                 minX,
                 maxX,
                 minZ,
