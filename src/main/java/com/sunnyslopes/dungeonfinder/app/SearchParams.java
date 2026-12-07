@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class SearchParams {
-    public String version = "1.21.1";
+    public String version = "26.4";
     public int threads = Math.max(1, Runtime.getRuntime().availableProcessors());
     public int minX = -512;
     public int maxX = 512;

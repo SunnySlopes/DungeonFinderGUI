@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'com.sunnyslopes'
-version = '1.0'
+version = '1.0.1'
 
 java {
     sourceCompatibility = JavaVersion.VERSION_17
@@ -23,6 +23,10 @@ tasks.named('test') {
 }
 
 def engineRoot = file('dungeon-finder')
+def engineJniCpp = new File(engineRoot, 'src/jni/dungeon_jni.cpp')
+def engineJniBackup = new File(engineRoot, 'src/jni/dungeon_jni.cpp.gui-bak')
+def overlayJniCpp = file('src/main/native/dungeon_jni.cpp')
+def engineBridgeJava = new File(engineRoot, 'java/com/sunnyslopes/dungeonfinder/DungeonBridge.java')
 
 sourceSets {
     main {
@@ -31,6 +35,11 @@ sourceSets {
             srcDir new File(engineRoot, 'java')
         }
     }
+}
+
+// Parent overlay DungeonBridge.java wins (cancel + 26.4→26.3 mapping).
+sourceSets.main.java.filter.exclude { FileTreeElement el ->
+    el.file.canonicalFile == engineBridgeJava.canonicalFile
 }
 
 def msys2Path() {
@@ -88,36 +97,67 @@ tasks.register('checkNativeToolchain') {
     }
 }
 
-tasks.register('buildNative', Exec) {
+tasks.register('buildNative') {
     dependsOn checkNativeToolchain
     group = 'build'
-    description = 'Builds dungeonjni via dungeon-finder build.ps1 -Jni'
-    workingDir engineRoot
-    environment 'PATH', nativeBuildPath()
-    environment 'JAVA_HOME', resolveJavaHome().replace('/', File.separator)
-    if (System.getProperty('os.name').toLowerCase().contains('windows')) {
-        commandLine 'powershell', '-ExecutionPolicy', 'Bypass', '-File', 'build.ps1', '-Jni'
-    } else {
-        commandLine './build.ps1', '-Jni'
-    }
+    description = 'Builds dungeonjni via dungeon-finder build.ps1 -Jni (temporary JNI overlay for cancel)'
+    inputs.file(overlayJniCpp)
+    inputs.dir(new File(engineRoot, 'src'))
+    outputs.dir(file('build/native'))
     doLast {
-        def dll = new File(engineRoot, 'build/dungeonjni.dll')
-        def so = new File(engineRoot, 'build/dungeonjni.so')
-        if (!dll.exists() && !so.exists()) {
-            // MinGW may emit libdungeonjni.dll historically; prefer dungeonjni.dll
-            def alt = new File(engineRoot, 'build/libdungeonjni.dll')
-            if (alt.exists()) {
-                copy { from alt; into new File(engineRoot, 'build'); rename { 'dungeonjni.dll' } }
-            } else {
-                throw new GradleException('dungeonjni library not found under dungeon-finder/build')
-            }
+        if (!overlayJniCpp.exists()) {
+            throw new GradleException("Missing JNI overlay: ${overlayJniCpp}")
         }
-        mkdir('build/native')
-        copy {
-            from(new File(engineRoot, 'build'))
-            include('dungeonjni.dll', 'dungeonjni.so', 'dungeonjni.dylib', 'libdungeonjni.dll')
-            into('build/native')
-            rename { String n -> n.replace('libdungeonjni.dll', 'dungeonjni.dll') }
+        if (!engineJniCpp.exists()) {
+            throw new GradleException("Missing submodule JNI: ${engineJniCpp}")
+        }
+        // Build-time only: wire Options.cancel without permanently changing the submodule.
+        ant.copy(file: engineJniCpp, tofile: engineJniBackup, overwrite: true)
+        ant.copy(file: overlayJniCpp, tofile: engineJniCpp, overwrite: true)
+        try {
+            // Gradle 9 removed Project.exec; invoke the engine build via ProcessBuilder.
+            def cmd
+            if (System.getProperty('os.name').toLowerCase().contains('windows')) {
+                cmd = ['powershell', '-ExecutionPolicy', 'Bypass', '-File', 'build.ps1', '-Jni']
+            } else {
+                cmd = ['./build.ps1', '-Jni']
+            }
+            def pb = new ProcessBuilder(cmd)
+            pb.directory(engineRoot)
+            pb.redirectErrorStream(true)
+            def processEnv = pb.environment()
+            processEnv.put('PATH', nativeBuildPath())
+            processEnv.put('JAVA_HOME', resolveJavaHome().replace('/', File.separator))
+            def process = pb.start()
+            process.inputStream.eachLine { line -> logger.lifecycle(line) }
+            def exit = process.waitFor()
+            if (exit != 0) {
+                throw new GradleException("dungeon-finder build.ps1 -Jni failed with exit code ${exit}")
+            }
+
+            def dll = new File(engineRoot, 'build/dungeonjni.dll')
+            def so = new File(engineRoot, 'build/dungeonjni.so')
+            if (!dll.exists() && !so.exists()) {
+                // MinGW may emit libdungeonjni.dll historically; prefer dungeonjni.dll
+                def alt = new File(engineRoot, 'build/libdungeonjni.dll')
+                if (alt.exists()) {
+                    copy { from alt; into new File(engineRoot, 'build'); rename { 'dungeonjni.dll' } }
+                } else {
+                    throw new GradleException('dungeonjni library not found under dungeon-finder/build')
+                }
+            }
+            mkdir('build/native')
+            copy {
+                from(new File(engineRoot, 'build'))
+                include('dungeonjni.dll', 'dungeonjni.so', 'dungeonjni.dylib', 'libdungeonjni.dll')
+                into('build/native')
+                rename { String n -> n.replace('libdungeonjni.dll', 'dungeonjni.dll') }
+            }
+        } finally {
+            if (engineJniBackup.exists()) {
+                ant.copy(file: engineJniBackup, tofile: engineJniCpp, overwrite: true)
+                engineJniBackup.delete()
+            }
         }
     }
 }

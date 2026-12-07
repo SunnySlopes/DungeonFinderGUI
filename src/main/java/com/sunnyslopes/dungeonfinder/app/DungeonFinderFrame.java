@@ -43,7 +43,8 @@ public final class DungeonFinderFrame extends JFrame {
         "1.18", "1.18.1", "1.18.2", "1.19", "1.19.1", "1.19.2", "1.19.3", "1.19.4",
         "1.20", "1.20.1", "1.20.2", "1.20.3", "1.20.4", "1.20.5", "1.20.6",
         "1.21", "1.21.1", "1.21.2", "1.21.3", "1.21.4", "1.21.5", "1.21.6", "1.21.7",
-        "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3"
+        "1.21.8", "1.21.9", "1.21.10", "1.21.11", "26.1", "26.1.1", "26.1.2", "26.2", "26.3",
+        "26.4"
     };
 
     private final ResultTableModel tableModel = new ResultTableModel();
@@ -156,7 +157,7 @@ public final class DungeonFinderFrame extends JFrame {
 
         seedField = new JTextField(14);
         versionCombo = new JComboBox<>(VERSIONS);
-        versionCombo.setSelectedItem("26.3");
+        versionCombo.setSelectedItem("26.4");
         threadsSpinner = new JSpinner(new SpinnerNumberModel(
                 Runtime.getRuntime().availableProcessors(), 1, 256, 1));
         minXSpinner = new JSpinner(new SpinnerNumberModel(-512, -30_000_000, 30_000_000, 16));
@@ -259,7 +260,7 @@ public final class DungeonFinderFrame extends JFrame {
         });
 
         batchVersionCombo = new JComboBox<>(VERSIONS);
-        batchVersionCombo.setSelectedItem("26.3");
+        batchVersionCombo.setSelectedItem("26.4");
         batchThreadsSpinner = new JSpinner(new SpinnerNumberModel(
                 Runtime.getRuntime().availableProcessors(), 1, 256, 1));
         batchMinX = new JSpinner(new SpinnerNumberModel(-512, -30_000_000, 30_000_000, 16));

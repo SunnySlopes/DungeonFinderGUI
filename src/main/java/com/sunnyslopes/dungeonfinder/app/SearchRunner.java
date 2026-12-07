@@ -62,6 +62,7 @@ public final class SearchRunner {
 
     public void stop() {
         cancel.set(true);
+        DungeonBridge.requestCancel();
         if (worker != null && !worker.isDone()) {
             worker.cancel(true);
         }
@@ -72,15 +73,20 @@ public final class SearchRunner {
             stop();
         }
         cancel.set(false);
+        DungeonBridge.clearCancel();
         final int runId = generation.incrementAndGet();
         worker = new SwingWorker<>() {
+            private boolean shouldStop() {
+                return cancel.get() || isCancelled() || DungeonBridge.nativeIsCancel();
+            }
+
             @Override
             protected Void doInBackground() {
                 publish(new ProgressEvent(I18n.get("status.started")));
                 int index = 0;
                 int seedTotal = params.seeds.size();
                 for (Long seed : params.seeds) {
-                    if (cancel.get() || isCancelled()) {
+                    if (shouldStop()) {
                         break;
                     }
                     index++;
@@ -107,7 +113,7 @@ public final class SearchRunner {
                 List<ResultRow> collected = new ArrayList<>();
                 int tileIndex = 0;
                 for (int[] aabb : tiles) {
-                    if (cancel.get() || isCancelled()) {
+                    if (shouldStop()) {
                         return;
                     }
                     tileIndex++;
@@ -118,13 +124,13 @@ public final class SearchRunner {
                     } else {
                         rows = runRegion(seed, params, aabb[0], aabb[1], aabb[2], aabb[3]);
                     }
-                    if (cancel.get() || isCancelled()) {
+                    if (shouldStop()) {
                         return;
                     }
                     collected.addAll(rows);
                     publishProgress(seed, index, seedTotal, tileIndex, tileTotal, collected.size(), aabb);
                 }
-                if (cancel.get() || isCancelled()) {
+                if (shouldStop()) {
                     return;
                 }
                 List<ResultRow> ordered = finalizeRows(collected, params.multi);
